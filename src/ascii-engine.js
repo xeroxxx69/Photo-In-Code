@@ -228,8 +228,12 @@
           alpha: clamp(alphaBuffer[idx] * edgeFade, 0.15, 1),
           delay,
           seed: Math.abs(Math.sin(c * 7.13 + r * 13.71)),
-          breathWeight: smoothstep(0.48, 0.95, r / rows),
+          breathWeight: 0,
           hairWeight: 0,
+          waveWeight: 0,
+          strandPhase: 0,
+          strandSpeed: 1,
+          windSide: 0.5,
           eye: null
         };
 
@@ -241,12 +245,33 @@
     const geometry = customCalib || estimateFaceAndEyes(grid, cols, rows);
     const face = geometry.face;
 
-    // Mark subtle outer hair/head sway weights
+    // Compute region weights: keep face core (fd <= 1.02) rock-solid,
+    // while giving hair, shoulders, and outer silhouette organic wave weights.
     for (const cell of cells) {
-      const fd = Math.hypot((cell.c / cols - face.x) / face.w, (cell.r / rows - face.y) / face.h);
-      if (fd > 0.95 && fd < 1.85 && cell.r / rows < 0.65 && cell.lum < 0.45) {
-        cell.hairWeight = smoothstep(0.95, 1.35, fd) * (1 - smoothstep(1.55, 1.85, fd));
+      const nx = cell.c / cols;
+      const ny = cell.r / rows;
+      const fd = Math.hypot((nx - face.x) / face.w, (ny - face.y) / face.h);
+      const outsideFace = smoothstep(1.02, 1.42, fd);
+
+      cell.breathWeight = smoothstep(0.52, 0.96, ny) * outsideFace;
+
+      const isHairTone = smoothstep(0.68, 0.2, cell.lum);
+      if (outsideFace > 0 && ny < 0.74 && fd < 2.35) {
+        cell.hairWeight =
+          outsideFace *
+          (1 - smoothstep(1.65, 2.35, fd)) *
+          smoothstep(0.74, 0.35, ny) *
+          (0.35 + 0.65 * isHairTone);
+
+        const strand = Math.floor((cell.c + Math.sin(cell.r * 0.085) * 2.4) / 1.6);
+        cell.strandPhase = Math.abs(Math.sin(strand * 12.9898 + 1.23)) * Math.PI * 2;
+        cell.strandSpeed = 0.55 + Math.abs(Math.sin(strand * 78.233 + 4.56)) * 0.45;
+        cell.windSide = smoothstep(face.x - 0.12, face.x + 0.35, nx);
       }
+
+      const edgeDist = Math.min(cell.c + 1, cols - cell.c, cell.r + 1, rows - cell.r);
+      const edgeHalo = 1 - smoothstep(0, 10, edgeDist);
+      cell.waveWeight = outsideFace * clamp(smoothstep(1.15, 2.0, fd) * 0.75 + edgeHalo * 0.55, 0, 1);
     }
 
     // Tag eye-socket cells for realistic pupil tracking and blinking

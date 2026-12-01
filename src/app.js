@@ -66,6 +66,7 @@
   let viewH = 0;
   let revealElapsed = 0;
   let totalTime = 0;
+  let motionEnvelope = 1;
   let lastFrameTime = performance.now();
   let rafId = 0;
   let statusTimer = 0;
@@ -317,7 +318,9 @@
 
     if (viewW <= 0 || viewH <= 0) return;
 
-    const motionScale = calibStep ? 0 : reduceMotion ? 0.2 : 1;
+    const targetMotion = calibStep ? 0 : reduceMotion ? 0.2 : 1;
+    motionEnvelope += (targetMotion - motionEnvelope) * (1 - Math.exp(-4.5 * dt));
+    const motionScale = motionEnvelope;
     totalTime += dt;
     revealElapsed += dt;
 
@@ -331,7 +334,9 @@
       cursorSystem.drawSpotlightAndTrail(ctx, isDark, motionScale);
 
       const fadeIn = Engine.smoothstep(0, 0.85, revealElapsed);
-      const breathe = Math.sin(totalTime * 1.35) * motionScale;
+      const breathe =
+        (Math.sin(totalTime * 1.05) + 0.22 * Math.sin(totalTime * 2.1 - 0.65)) * 0.85 * motionScale;
+      const sway = Math.sin(totalTime * 0.48) * motionScale;
       const cur = cursorSystem.state;
       const R = cur.radius;
       const R2 = R * R;
@@ -352,6 +357,7 @@
         let ch = cell.ch;
         let color = cell.color;
         let alpha = cell.alpha * fadeIn;
+        const settled = Engine.smoothstep(0.55, 1.25, cellProgress);
 
         if (cellProgress < 1) {
           alpha *= cellProgress;
@@ -370,19 +376,37 @@
         let x = portrait.offsetX + cell.c * portrait.cellW;
         let y = portrait.offsetY + cell.r * portrait.cellH;
 
-        // Subtle chest/shoulder breathing
+        // Organic layered chest/shoulder breathing (zeroed on face core)
         if (cell.breathWeight > 0) {
-          y -= breathe * 2.6 * cell.breathWeight;
+          const b = cell.breathWeight * settled;
+          y -= breathe * 2.8 * b;
           const centerOffset = x - viewW * 0.5;
-          x += centerOffset * 0.005 * breathe * cell.breathWeight;
+          x += (centerOffset * 0.0055 * breathe + sway * 1.25) * b;
         }
 
-        // Gentle outer hair sway
+        // Coherent strand-based wavy hair breeze
         if (cell.hairWeight > 0) {
-          x += Math.sin(totalTime * 1.6 + cell.r * 0.14 + cell.seed * 6) * 2.2 * cell.hairWeight * motionScale;
+          const tHair = totalTime * cell.strandSpeed + cell.strandPhase;
+          const wave1 = Math.sin(tHair - cell.r * 0.085);
+          const wave2 = Math.sin(tHair * 0.53 + cell.c * 0.06 - cell.r * 0.04) * 0.55;
+          const breeze = (0.35 + 0.65 * cell.windSide) * cell.hairWeight * motionScale * settled;
+          x += (wave1 * 1.9 + wave2 * 1.4 + 0.55) * breeze;
+          y += Math.cos(tHair * 0.7 + cell.r * 0.06) * 0.85 * breeze;
         }
 
-        // Smooth cursor character reaction
+        // Gentle low-frequency wave along outer silhouette and peripheral glyphs
+        if (cell.waveWeight > 0) {
+          const pWaveX =
+            Math.sin(totalTime * 0.58 + cell.r * 0.075 + cell.c * 0.03) +
+            0.45 * Math.sin(totalTime * 0.31 - cell.r * 0.045 + cell.c * 0.05);
+          const pWaveY = Math.cos(totalTime * 0.44 + cell.c * 0.06 - cell.r * 0.04);
+          const pAmp = cell.waveWeight * motionScale * settled;
+          x += pWaveX * 1.35 * pAmp;
+          y += pWaveY * 0.85 * pAmp;
+          alpha *= 1 - 0.08 * cell.waveWeight * (0.5 - 0.5 * Math.cos(totalTime * 0.9 + cell.seed * 6.283));
+        }
+
+        // Smooth sinusoidal cursor wave reaction
         let glow = 0;
         if (cur.presence > 0.01 && motionScale > 0.05) {
           const dx = x - cur.sx;
@@ -391,10 +415,11 @@
           if (d2 < R2) {
             const d = Math.sqrt(d2) || 1;
             const falloff = Math.pow(1 - d2 / R2, 2) * cur.presence;
-            const push = falloff * (4.2 + cur.speed * 4.5) * motionScale;
+            const wave = Math.sin(d * 0.075 - totalTime * 4.2);
+            const push = (0.45 + 0.55 * wave) * falloff * (3.6 + cur.speed * 3.8) * motionScale;
             x += (dx / d) * push;
             y += (dy / d) * push;
-            glow = falloff * (0.45 + cur.speed * 0.35);
+            glow = Math.max(0, 0.5 + 0.5 * wave) * falloff * (0.42 + cur.speed * 0.35);
           }
         }
 
