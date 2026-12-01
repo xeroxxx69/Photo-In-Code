@@ -1,0 +1,9 @@
+# Local photographs and generated data URLs must not be committed.
+photo-portrait.js
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.gif
+.DS_Store
+Thumbs.db
