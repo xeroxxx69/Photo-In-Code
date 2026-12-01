@@ -1,24 +1,22 @@
 /**
- * PHOTO-IN-CODE — Realistic Eye Tracking & Natural Blinking System
- * Smoothly interpolates binocular gaze within eye-socket boundaries and
- * drives randomized, asymmetric natural blinking.
+ * PHOTO-IN-CODE — Eye Tracking & Natural Blinking System (V3)
+ * Accurately tracks cursor position with smooth interpolation,
+ * keeps pupils bounded inside eye sockets, and drives independent natural blinking.
  */
 (function (global) {
   "use strict";
 
-  function clamp(v, min, max) {
-    return v < min ? min : v > max ? max : v;
-  }
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
   function createEyeSystem() {
-    const gaze = { x: 0, y: 0, vx: 0, vy: 0 };
+    const gaze = { x: 0, y: 0 };
     const blink = {
       enabled: true,
-      progress: 0, // 0 = open, 1 = closed
-      nextBlinkIn: 2.2 + Math.random() * 2.5,
+      progress: 0,
+      nextBlinkIn: 2.0 + Math.random() * 2.5,
       active: false,
       elapsed: 0,
-      duration: 0.19,
+      duration: 0.2,
       pendingDouble: false
     };
 
@@ -28,12 +26,11 @@
         blink.nextBlinkIn = 0.16 + Math.random() * 0.12;
       } else {
         blink.pendingDouble = false;
-        blink.nextBlinkIn = 2.3 + Math.random() * 4.3;
+        blink.nextBlinkIn = 2.4 + Math.random() * 3.8;
       }
     }
 
-    function update(dt, time, portrait, cursor, motionScale) {
-      // 1. Binocular gaze tracking with smooth acceleration & deceleration
+    function update(dt, time, portrait, worldMouseX, worldMouseY, presence, motionScale) {
       let targetX = 0;
       let targetY = 0;
 
@@ -48,30 +45,28 @@
         const midX = sumX / eyes.length;
         const midY = sumY / eyes.length;
 
-        // Subtle natural idle micro-drift when cursor is away
-        const idleX = Math.sin(time * 0.45) * 0.12 * motionScale;
-        const idleY = Math.cos(time * 0.33) * 0.07 * motionScale;
+        const wanderX = Math.sin(time * 0.42) * 0.22 * motionScale;
+        const wanderY = Math.cos(time * 0.31) * 0.12 * motionScale;
 
-        if (cursor.presence > 0.01) {
-          const dx = (cursor.sx - midX) / 260;
-          const dy = (cursor.sy - midY) / 260;
-          // Soft hyperbolic tangent keeps pupil movement naturally bounded inside socket
-          const trackedX = Math.tanh(dx * 1.15);
-          const trackedY = Math.tanh(dy * 1.15) * 0.72;
-          targetX = idleX + (trackedX - idleX) * cursor.presence;
-          targetY = idleY + (trackedY - idleY) * cursor.presence;
+        if (presence > 0.01) {
+          const dx = (worldMouseX - midX) / 240;
+          const dy = (worldMouseY - midY) / 240;
+          const trackedX = Math.tanh(dx * 1.25);
+          const trackedY = Math.tanh(dy * 1.25) * 0.85;
+          targetX = wanderX + (trackedX - wanderX) * presence;
+          targetY = wanderY + (trackedY - wanderY) * presence;
         } else {
-          targetX = idleX;
-          targetY = idleY;
+          targetX = wanderX;
+          targetY = wanderY;
         }
       }
 
-      // Exponential smoothing for natural human-like eye acceleration & settling
-      const followRate = 1 - Math.exp(-7.5 * dt);
+      // Frame-rate-independent exponential smoothing; smoothly returns when cursor leaves
+      const followRate = 1 - Math.exp(-8.5 * dt);
       gaze.x += (targetX - gaze.x) * followRate;
       gaze.y += (targetY - gaze.y) * followRate;
 
-      // 2. Natural randomized blinking (independent of cursor movement)
+      // Natural randomized blinking (independent of gaze)
       if (!blink.enabled || motionScale <= 0.05) {
         blink.progress = 0;
         blink.active = false;
@@ -83,7 +78,7 @@
         if (blink.nextBlinkIn <= 0) {
           blink.active = true;
           blink.elapsed = 0;
-          blink.duration = 0.16 + Math.random() * 0.08;
+          blink.duration = 0.16 + Math.random() * 0.09;
         }
         blink.progress = 0;
       } else {
@@ -93,51 +88,43 @@
           blink.active = false;
           blink.progress = 0;
           scheduleNextBlink(!blink.pendingDouble);
+        } else if (u < 0.38) {
+          blink.progress = Math.sin((u / 0.38) * Math.PI * 0.5);
         } else {
-          // Asymmetric eyelid curve: fast close (0..0.38), smooth open (0.38..1.0)
-          if (u < 0.38) {
-            const k = u / 0.38;
-            blink.progress = Math.sin(k * Math.PI * 0.5);
-          } else {
-            const k = (u - 0.38) / 0.62;
-            blink.progress = Math.cos(k * Math.PI * 0.5);
-          }
+          blink.progress = Math.cos(((u - 0.38) / 0.62) * Math.PI * 0.5);
         }
       }
     }
 
-    /**
-     * Resolves the rendered character & color for a cell inside an eye socket.
-     */
     function sampleEyeCell(cell, portrait, isDark) {
       const eye = cell.eye;
       if (!eye) return null;
 
-      // Shift sampling within the socket along gaze vector (never moving the face)
-      const shiftC = Math.round(gaze.x * 2.1);
-      const shiftR = Math.round(gaze.y * 1.2);
-      const srcRow = portrait.grid[cell.r - shiftR];
-      const src = srcRow && srcRow[cell.c - shiftC];
-
+      const region = portrait.eyes[eye.regionIdx];
       let ch = cell.ch;
       let color = cell.color;
-      if (src && src.eye && Math.abs(eye.u) < 0.88 && Math.abs(eye.v) < 0.88) {
-        ch = src.ch;
-        color = src.color;
-      }
 
-      // Eyelid closure from top to bottom
-      if (blink.progress > 0.04) {
-        const lidLine = -1.05 + 2.25 * blink.progress;
-        if (eye.v < lidLine - 0.25) {
-          const region = portrait.eyes.find((er) => er.cells.includes(cell));
-          if (region && region.lidCell) {
-            ch = region.lidCell.ch;
-            color = region.lidCell.color;
+      if (region) {
+        const shiftC = Math.round(gaze.x * Math.max(1.5, region.rx * 0.52));
+        const shiftR = Math.round(gaze.y * Math.max(1.0, region.ry * 0.55));
+        const sc = clamp(cell.c - shiftC, Math.ceil(region.cx - region.rx * 0.85), Math.floor(region.cx + region.rx * 0.85));
+        const sr = clamp(cell.r - shiftR, Math.ceil(region.cy - region.ry * 0.85), Math.floor(region.cy + region.ry * 0.85));
+        const src = portrait.grid[sr] && portrait.grid[sr][sc];
+        if (src && src.eye && Math.abs(eye.u) < 0.9 && Math.abs(eye.v) < 0.9) {
+          ch = src.ch;
+          color = src.color;
+        }
+
+        // Eyelid closure from top to bottom
+        if (blink.progress > 0.04) {
+          const lidLine = -1 + 2.2 * blink.progress;
+          if (eye.v < lidLine - 0.32 && region.lid) {
+            ch = region.lid.ch;
+            color = region.lid.color;
+          } else if (eye.v < lidLine + 0.32) {
+            ch = "-";
+            color = isDark ? "#2a2a2a" : "#111";
           }
-        } else if (eye.v < lidLine + 0.28) {
-          ch = "-";
-          color = isDark ? "#2c2e33" : "#1c1d20";
         }
       }
 
@@ -148,17 +135,10 @@
       gaze,
       blink,
       update,
-      sampleEyeCell,
-      setBlinkEnabled(val) {
-        blink.enabled = Boolean(val);
-        if (!blink.enabled) {
-          blink.active = false;
-          blink.progress = 0;
-        }
-      }
+      sampleEyeCell
     };
   }
 
   global.PhotoInCode = global.PhotoInCode || {};
-  global.PhotoInCode.Eyes = { createEyeSystem, clamp };
+  global.PhotoInCode.Eyes = { createEyeSystem };
 })(window);

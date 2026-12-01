@@ -1,132 +1,93 @@
 /**
- * PHOTO-IN-CODE — Main Application Orchestrator
- * Coordinates the 60 FPS Canvas render loop, cinematic reveal,
- * breathing/ambient particles, calibration HUD, and UI controls.
+ * PHOTO-IN-CODE — Main Renderer & Interaction Controller (V3)
+ * Restores the classic dark aesthetic, animated ASCII backdrop,
+ * cinematic close-up reveal, flowing hair & breathing motion,
+ * eye tracking, blinking, cursor spotlight, ripples, bloom, and grain.
  */
 (function (global) {
   "use strict";
 
   const { Engine, Eyes, Cursor } = global.PhotoInCode;
 
-  const REVEAL_DURATION = 2.6;
-  const SCRAMBLE_GLYPHS = ".:-=+*#%@01/<>{}[]";
-  const BG_GLYPHS = " .,:;~";
-  const FONT_FAMILY = "ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace";
+  const BG_RAMP = " .,:;~-";
+  const SCRAMBLE = "!<>-_\\/[]{}=+*^?#%@$&01";
+  const FONT = "'Courier New', ui-monospace, Menlo, monospace";
 
-  const reduceMotionQuery = global.matchMedia("(prefers-reduced-motion: reduce)");
-  let reduceMotion = reduceMotionQuery.matches;
+  const reduceMotion = global.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const easeOut = (x) => 1 - Math.pow(1 - Engine.clamp(x, 0, 1), 3);
 
-  const canvas = document.getElementById("stage");
-  const ctx = canvas.getContext("2d", { alpha: false });
-
-  const dom = {
-    intro: document.getElementById("intro"),
-    dropRing: document.getElementById("dropRing"),
-    fileInput: document.getElementById("fileInput"),
-    sampleBtn: document.getElementById("sampleBtn"),
-    dock: document.getElementById("dock"),
-    panel: document.getElementById("panel"),
-    togglePanel: document.getElementById("togglePanel"),
-    density: document.getElementById("density"),
-    resolution: document.getElementById("resolution"),
-    resolutionVal: document.getElementById("resolutionVal"),
-    brightness: document.getElementById("brightness"),
-    brightnessVal: document.getElementById("brightnessVal"),
-    contrast: document.getElementById("contrast"),
-    contrastVal: document.getElementById("contrastVal"),
-    blinkToggle: document.getElementById("blinkToggle"),
-    calibBtn: document.getElementById("calibBtn"),
-    themeBtn: document.getElementById("themeBtn"),
-    replayBtn: document.getElementById("replayBtn"),
-    exportBtn: document.getElementById("exportBtn"),
-    newPhotoBtn: document.getElementById("newPhotoBtn"),
-    status: document.getElementById("status")
-  };
-
-  const options = {
-    density: "balanced",
-    resolution: 9,
-    brightness: 0,
-    contrast: 1.12,
-    theme: localStorage.getItem("photo-in-code-v2-theme") || "dark"
-  };
+  const canvas = document.getElementById("portrait");
+  const ctx = canvas.getContext("2d");
+  const welcome = document.getElementById("welcome");
+  const toast = document.getElementById("toast");
+  const controls = document.getElementById("controls");
+  const picker = document.getElementById("picker");
 
   const eyeSystem = Eyes.createEyeSystem();
   const cursorSystem = Cursor.createCursorSystem();
 
+  let theme = localStorage.getItem("photo-in-code-theme") || "dark";
   let currentImage = null;
   let portrait = null;
   let customCalib = null;
-  let calibStep = null; // null or { points: [] }
-  let grainPattern = null;
-  let bloomCanvas = document.createElement("canvas");
-  let bloomCtx = bloomCanvas.getContext("2d");
+  let calib = null;
+  let debug = false;
 
   let viewW = 0;
   let viewH = 0;
-  let revealElapsed = 0;
   let totalTime = 0;
+  let revealTime = 0;
   let motionEnvelope = 1;
-  let lastFrameTime = performance.now();
-  let rafId = 0;
-  let statusTimer = 0;
+  let lastNow = performance.now();
 
-  // Ambient ASCII background particles
-  const particles = Array.from({ length: 64 }, () => ({
+  let grainPattern = null;
+  const bloomCanvas = document.createElement("canvas");
+  const bloomCtx = bloomCanvas.getContext("2d");
+
+  const dust = Array.from({ length: 90 }, () => ({
     x: Math.random(),
     y: Math.random(),
-    speed: 0.008 + Math.random() * 0.018,
-    phase: Math.random() * Math.PI * 2,
-    glyph: BG_GLYPHS[1 + Math.floor(Math.random() * (BG_GLYPHS.length - 1))],
-    alpha: 0.08 + Math.random() * 0.16
+    s: 0.2 + Math.random() * 0.8,
+    p: Math.random() * 6.283
   }));
 
-  function showStatus(html, durationMs) {
-    if (!dom.status) return;
-    clearTimeout(statusTimer);
-    if (!html) {
-      dom.status.hidden = true;
-      dom.status.innerHTML = "";
-      return;
-    }
-    dom.status.innerHTML = html;
-    dom.status.hidden = false;
-    if (durationMs > 0) {
-      statusTimer = setTimeout(() => {
-        if (!calibStep) showStatus("", 0);
-      }, durationMs);
-    }
+  function showToast(html) {
+    if (!toast) return;
+    toast.innerHTML = html;
+    toast.hidden = !html;
   }
 
-  function buildGrainPattern() {
+  function syncControlStates() {
+    if (!controls) return;
+    const dbgBtn = controls.querySelector('[data-action="debug"]');
+    const calBtn = controls.querySelector('[data-action="calibrate"]');
+    if (dbgBtn) dbgBtn.setAttribute("aria-pressed", String(debug));
+    if (calBtn) calBtn.setAttribute("aria-pressed", String(Boolean(calib && !calib.done)));
+  }
+
+  function buildGrain() {
     const gc = document.createElement("canvas");
-    gc.width = 128;
-    gc.height = 128;
-    const gctx = gc.getContext("2d");
-    const img = gctx.createImageData(128, 128);
+    gc.width = gc.height = 160;
+    const g = gc.getContext("2d");
+    const img = g.createImageData(160, 160);
     for (let i = 0; i < img.data.length; i += 4) {
       const v = (Math.random() * 255) | 0;
-      img.data[i] = v;
-      img.data[i + 1] = v;
-      img.data[i + 2] = v;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
       img.data[i + 3] = 255;
     }
-    gctx.putImageData(img, 0, 0);
+    g.putImageData(img, 0, 0);
     grainPattern = ctx.createPattern(gc, "repeat");
   }
 
-  function applyThemeUI() {
-    document.body.dataset.theme = options.theme;
+  function applyTheme() {
+    document.body.dataset.theme = theme;
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) {
-      metaTheme.content = options.theme === "dark" ? "#07080a" : "#f3f4f6";
-    }
-    if (dom.themeBtn) {
-      dom.themeBtn.textContent = options.theme === "dark" ? "LIGHT THEME" : "DARK THEME";
-    }
+    if (metaTheme) metaTheme.content = theme === "dark" ? "#050506" : "#f2f2f2";
+    if (portrait) Engine.applyThemeToPortrait(portrait, theme);
+    buildGrain();
   }
 
-  function rebuild() {
+  function build() {
     const dpr = Math.min(global.devicePixelRatio || 1, 2);
     viewW = global.innerWidth;
     viewH = global.innerHeight;
@@ -138,508 +99,435 @@
     canvas.style.height = viewH + "px";
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    if (!grainPattern) buildGrainPattern();
+    if (!grainPattern) buildGrain();
     if (currentImage) {
-      portrait = Engine.buildPortraitGrid(currentImage, viewW, viewH, options, customCalib);
+      portrait = Engine.buildPortrait(currentImage, viewW, viewH, theme, customCalib);
     }
   }
 
-  function setPortraitSource(imgSource, label) {
-    currentImage = imgSource;
-    customCalib = null;
-    calibStep = null;
-    revealElapsed = 0;
-    if (dom.intro) dom.intro.hidden = true;
-    if (dom.dock) dom.dock.hidden = false;
-    rebuild();
-    showStatus(
-      `${label || "Portrait"} loaded — eye regions auto-estimated. Press <b>C</b> or click <b>Calibrate Eyes</b> to fine-tune.`,
-      6500
-    );
+  function loadImage(src) {
+    const img = new Image();
+    img.onload = () => {
+      currentImage = img;
+      customCalib = null;
+      calib = null;
+      revealTime = 0;
+      if (welcome) welcome.hidden = true;
+      if (controls) controls.hidden = false;
+      syncControlStates();
+      build();
+      showToast("Photo loaded. Press <b>C</b> (or tap <b>CALIBRATE</b>) and click your eyes and chin to calibrate gaze.");
+      setTimeout(() => {
+        if (!calib) showToast("");
+      }, 7500);
+    };
+    img.onerror = () => showToast("Could not read that image. Try a JPG, PNG or WebP file.");
+    img.src = src;
   }
 
-  function loadImageFile(file) {
+  function loadFile(file) {
     if (!file) return;
     if (!file.type || !file.type.startsWith("image/")) {
-      showStatus("Unsupported file. Please choose a JPG, PNG, WebP, or GIF image.", 4000);
+      showToast("Please choose an image file (JPG, PNG, WebP, or GIF).");
       return;
     }
     const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => setPortraitSource(img, "Photograph");
-      img.onerror = () => showStatus("Could not decode that image file.", 4000);
-      img.src = reader.result;
-    };
+    reader.onload = () => loadImage(reader.result);
     reader.readAsDataURL(file);
   }
 
-  function startCalibration() {
+  const CALIB_STEPS = [
+    "the centre of the eye on the <b>left</b> of the screen",
+    "the centre of the eye on the <b>right</b> of the screen",
+    "the <b>bottom of the chin</b>"
+  ];
+
+  function startCalib() {
     if (!portrait) return;
-    calibStep = { points: [] };
-    revealElapsed = REVEAL_DURATION + 1;
-    if (dom.calibBtn) dom.calibBtn.setAttribute("aria-pressed", "true");
-    showStatus("Calibration 1/3: Click the centre of the <b>left eye</b>. <i>(Esc to cancel)</i>", 0);
+    calib = { pts: [] };
+    revealTime = Engine.REVEAL_SECONDS + 10;
+    syncControlStates();
+    showToast(`Set-up 1/3: click ${CALIB_STEPS[0]}. <i>(Esc to cancel)</i>`);
   }
 
-  function handleCalibrationClick(clientX, clientY) {
-    if (!calibStep || !portrait) return;
-    const nx = (clientX - portrait.offsetX) / (portrait.cols * portrait.cellW);
-    const ny = (clientY - portrait.offsetY) / (portrait.rows * portrait.cellH);
-    calibStep.points.push([nx, ny]);
-
-    if (calibStep.points.length === 1) {
-      showStatus("Calibration 2/3: Click the centre of the <b>right eye</b>. <i>(Esc to cancel)</i>", 0);
-      return;
-    }
-    if (calibStep.points.length === 2) {
-      showStatus("Calibration 3/3: Click the <b>bottom of the chin</b>. <i>(Esc to cancel)</i>", 0);
+  function calibClick(x, y) {
+    if (!calib || !portrait) return;
+    calib.pts.push([
+      (x - portrait.offsetX) / (portrait.cols * portrait.cellW),
+      (y - portrait.offsetY) / (portrait.rows * portrait.cellH)
+    ]);
+    const n = calib.pts.length;
+    if (n < 3) {
+      showToast(`Set-up ${n + 1}/3: click ${CALIB_STEPS[n]}.`);
       return;
     }
 
-    const [[lx, ly], [rx, ry], [, chinY]] = calibStep.points;
+    const [[lx, ly], [rx, ry], [, chinY]] = calib.pts;
     const dx = Math.max(Math.abs(rx - lx), 0.04);
     const eyeY = (ly + ry) * 0.5;
-    const chinSpan = Math.max(chinY - eyeY, 0.08);
+    const chinSpan = Math.max(chinY - eyeY, 0.06);
     const aspect = (currentImage.width || 1) / (currentImage.height || 1);
-    const ew = Engine.clamp(dx * 0.44, 0.04, 0.14);
-    const eh = Engine.clamp(ew * aspect * 0.48, 0.025, 0.08);
+    const r3 = (v) => Math.round(v * 1000) / 1000;
+    const ew = r3(dx * 0.45);
+    const eh = r3(Math.max(dx * 0.45 * aspect * 0.42, 0.025));
 
     customCalib = {
       eyes: [
-        { x: lx, y: ly, w: ew, h: eh },
-        { x: rx, y: ry, w: ew, h: eh }
+        { x: r3(lx), y: r3(ly), w: ew, h: eh },
+        { x: r3(rx), y: r3(ry), w: ew, h: eh }
       ],
       face: {
-        x: (lx + rx) * 0.5,
-        y: eyeY + chinSpan * 0.25,
-        w: dx,
-        h: chinSpan * 0.85
+        x: r3((lx + rx) * 0.5),
+        y: r3(eyeY + chinSpan * 0.25),
+        w: r3(dx),
+        h: r3(chinSpan * 0.83)
       }
     };
 
-    calibStep = null;
-    if (dom.calibBtn) dom.calibBtn.setAttribute("aria-pressed", "false");
-    rebuild();
-    showStatus("Eye & face calibration applied.", 3500);
+    calib = { done: true };
+    build();
+    syncControlStates();
+    showToast("Done! Blinking and eye tracking calibrated. <i>Press D to inspect green shapes. Click anywhere to close.</i>");
   }
 
-  function exportPNG() {
+  function toggleTheme() {
+    theme = theme === "dark" ? "paper" : "dark";
+    localStorage.setItem("photo-in-code-theme", theme);
+    applyTheme();
+  }
+
+  function saveFrame() {
     if (!portrait) return;
-    const link = document.createElement("a");
-    link.download = "photo-in-code.png";
-    link.href = canvas.toDataURL("image/png");
-    link.click();
-    showStatus("Saved <b>photo-in-code.png</b>.", 2500);
+    const a = document.createElement("a");
+    a.download = "photo-in-code.png";
+    a.href = canvas.toDataURL("image/png");
+    a.click();
   }
 
-  function drawBackground(isDark, motionScale) {
-    ctx.fillStyle = isDark ? "#07080a" : "#f3f4f6";
-    ctx.fillRect(0, 0, viewW, viewH);
-
-    // Subtle studio radial vignette glow behind portrait
-    const cx = viewW * 0.5;
-    const cy = viewH * 0.46;
-    const rad = Math.max(viewW, viewH) * 0.6;
-    const bgGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-    if (isDark) {
-      bgGrad.addColorStop(0, "rgba(26, 31, 38, 0.42)");
-      bgGrad.addColorStop(1, "rgba(7, 8, 10, 0)");
-    } else {
-      bgGrad.addColorStop(0, "rgba(255, 255, 255, 0.7)");
-      bgGrad.addColorStop(1, "rgba(225, 228, 232, 0.3)");
-    }
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, viewW, viewH);
-
-    // Ambient floating ASCII particles
-    ctx.font = `11px ${FONT_FAMILY}`;
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = isDark ? "rgb(185, 196, 210)" : "rgb(80, 86, 96)";
-    for (let i = 0; i < particles.length; i++) {
-      const p = particles[i];
-      const py = ((p.y - totalTime * p.speed * motionScale) % 1 + 1) % 1;
-      const px = p.x + Math.sin(totalTime * 0.35 + p.phase) * 0.012 * motionScale;
-      ctx.globalAlpha = p.alpha * (0.5 + 0.5 * Math.sin(totalTime + p.phase));
-      ctx.fillText(p.glyph, px * viewW, py * viewH);
-    }
-    ctx.globalAlpha = 1;
+  function toggleDebug() {
+    debug = !debug;
+    syncControlStates();
   }
 
-  function drawPostFX(isDark) {
-    // Subtle dark-mode bloom
-    if (isDark && portrait) {
-      const bw = Math.max(1, Math.ceil(viewW / 4));
-      const bh = Math.max(1, Math.ceil(viewH / 4));
-      if (bloomCanvas.width !== bw || bloomCanvas.height !== bh) {
-        bloomCanvas.width = bw;
-        bloomCanvas.height = bh;
+  function drawBackdrop(t, motion, dark) {
+    if (!portrait || !portrait.bg) return;
+    const bg = portrait.bg;
+    ctx.font = `${bg.h * 0.95}px ${FONT}`;
+    ctx.textBaseline = "top";
+    ctx.fillStyle = dark ? "rgb(200,200,200)" : "rgb(90,90,90)";
+    const tm = t * motion;
+    const fade = Engine.smooth(0, 1.5, t);
+
+    for (let r = 0; r < bg.rows; r++) {
+      for (let c = 0; c < bg.cols; c++) {
+        if (bg.skip[r * bg.cols + c]) continue;
+        const n = Math.sin(c * 0.09 + tm * 0.35) + Math.sin(r * 0.15 - tm * 0.25 + c * 0.03) + Math.sin((c + r) * 0.05 + tm * 0.2);
+        const v = (n + 3) / 6;
+        const u = c / bg.cols;
+        const w = r / bg.rows;
+        const beam = Math.exp(-Math.pow((u - 0.15 - w * 0.55) * 4.2, 2)) * (1 - w * 0.5);
+        const level = v * (0.35 + beam * 0.9);
+        if (level < 0.26) continue;
+        ctx.globalAlpha = fade * Engine.clamp((level - 0.26) * (dark ? 0.9 : 0.6), 0, 0.45);
+        ctx.fillText(BG_RAMP[Engine.clamp(Math.floor(level * BG_RAMP.length), 1, BG_RAMP.length - 1)], c * bg.w, r * bg.h);
       }
-      bloomCtx.drawImage(canvas, 0, 0, bw, bh);
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = 0.28;
-      ctx.filter = "blur(6px)";
-      ctx.drawImage(bloomCanvas, 0, 0, viewW, viewH);
-      ctx.restore();
     }
 
-    // Soft vignette
-    const vig = ctx.createRadialGradient(
-      viewW * 0.5,
-      viewH * 0.5,
-      Math.min(viewW, viewH) * 0.32,
-      viewW * 0.5,
-      viewH * 0.5,
-      Math.max(viewW, viewH) * 0.72
-    );
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = dark ? "rgba(255,255,255,0.35)" : "rgba(0,0,0,0.2)";
+    for (let i = 0; i < dust.length; i++) {
+      const d = dust[i];
+      const x = ((d.x + t * 0.004 * d.s) % 1) * viewW;
+      const y = ((d.y - t * 0.006 * d.s + 1) % 1) * viewH + Math.sin(t * 0.5 + d.p) * 8;
+      ctx.fillRect(x, y, d.s * 1.8, d.s * 1.8);
+    }
+  }
+
+  function drawBloom() {
+    const bw = Math.max(1, Math.ceil(viewW / 3));
+    const bh = Math.max(1, Math.ceil(viewH / 3));
+    if (bloomCanvas.width !== bw || bloomCanvas.height !== bh) {
+      bloomCanvas.width = bw;
+      bloomCanvas.height = bh;
+    }
+    bloomCtx.drawImage(canvas, 0, 0, bw, bh);
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = 0.6;
+    ctx.filter = "blur(5px)";
+    ctx.drawImage(bloomCanvas, 0, 0, viewW, viewH);
+    ctx.restore();
+  }
+
+  function drawLens(t, dark) {
+    const cx = viewW * 0.5;
+    const cy = viewH * 0.5;
+    const vig = ctx.createRadialGradient(cx, cy, viewH * 0.45, cx, cy, viewW * 0.66);
     vig.addColorStop(0, "rgba(0,0,0,0)");
-    vig.addColorStop(1, isDark ? "rgba(0,0,0,0.58)" : "rgba(0,0,0,0.14)");
+    vig.addColorStop(1, dark ? "rgba(0,0,0,0.6)" : "rgba(0,0,0,0.25)");
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, viewW, viewH);
 
-    // Subtle film grain
     if (grainPattern) {
       ctx.save();
-      ctx.globalAlpha = isDark ? 0.035 : 0.04;
+      ctx.globalAlpha = dark ? 0.05 : 0.06;
       ctx.globalCompositeOperation = "overlay";
-      ctx.translate((Math.random() * 128) | 0, (Math.random() * 128) | 0);
+      ctx.translate(Math.random() * 160, Math.random() * 160);
       ctx.fillStyle = grainPattern;
-      ctx.fillRect(-128, -128, viewW + 256, viewH + 256);
+      ctx.fillRect(-160, -160, viewW + 160, viewH + 160);
       ctx.restore();
     }
+
+    const fadeIn = 1 - Engine.smooth(0, 1.2, t);
+    if (fadeIn > 0) {
+      ctx.fillStyle = `rgba(0,0,0,${fadeIn})`;
+      ctx.fillRect(0, 0, viewW, viewH);
+    }
   }
 
-  function renderFrame(now) {
-    rafId = requestAnimationFrame(renderFrame);
-    const rawDt = (now - lastFrameTime) / 1000;
-    lastFrameTime = now;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const rawDt = (now - lastNow) / 1000;
+    lastNow = now;
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
-
     if (viewW <= 0 || viewH <= 0) return;
 
-    const targetMotion = calibStep ? 0 : reduceMotion ? 0.2 : 1;
-    motionEnvelope += (targetMotion - motionEnvelope) * (1 - Math.exp(-4.5 * dt));
-    const motionScale = motionEnvelope;
+    const targetMotion = calib && !calib.done ? 0 : reduceMotion ? 0.2 : 1;
+    motionEnvelope += (targetMotion - motionEnvelope) * (1 - Math.exp(-5 * dt));
+    const motion = motionEnvelope;
     totalTime += dt;
-    revealElapsed += dt;
+    revealTime += dt;
 
-    const isDark = options.theme !== "light";
-    cursorSystem.update(dt, totalTime, viewH, motionScale);
-    eyeSystem.update(dt, totalTime, portrait, cursorSystem.state, motionScale);
+    const dark = theme !== "paper";
+    ctx.fillStyle = dark ? "#050505" : "#f2f2f2";
+    ctx.fillRect(0, 0, viewW, viewH);
+    if (!portrait) return;
 
-    drawBackground(isDark, motionScale);
+    cursorSystem.update(dt, revealTime, viewH, motion);
+    drawBackdrop(revealTime, motion, dark);
 
-    if (portrait) {
-      cursorSystem.drawSpotlightAndTrail(ctx, isDark, motionScale);
+    const face = portrait.face;
+    const eyeY = portrait.eyes.length ? portrait.eyes[0].cy / portrait.rows : face.y;
+    const intro = easeOut(revealTime / (Engine.REVEAL_SECONDS + 1.6));
+    const fx = portrait.offsetX + face.x * portrait.cols * portrait.cellW;
+    const fy = portrait.offsetY + (eyeY + (face.y - eyeY) * intro) * portrait.rows * portrait.cellH;
+    const zoom =
+      (1 + (1 - intro) * 0.9 * motion) *
+      (1 + motion * 0.05 * Engine.smooth(Engine.REVEAL_SECONDS, Engine.REVEAL_SECONDS + 5, revealTime) * (0.5 - 0.5 * Math.cos(totalTime * 0.14)));
+    const driftX = Math.sin(totalTime * 0.21) * 8 * motion;
+    const driftY = Math.cos(totalTime * 0.17) * 5 * motion;
+    const breathe = Math.sin(totalTime * 1.25) * motion;
 
-      const fadeIn = Engine.smoothstep(0, 0.85, revealElapsed);
-      const breathe =
-        (Math.sin(totalTime * 1.05) + 0.22 * Math.sin(totalTime * 2.1 - 0.65)) * 0.85 * motionScale;
-      const sway = Math.sin(totalTime * 0.48) * motionScale;
-      const cur = cursorSystem.state;
-      const R = cur.radius;
-      const R2 = R * R;
+    ctx.save();
+    ctx.translate(fx + driftX, fy + driftY);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-fx, -fy);
 
-      ctx.font = `600 ${portrait.cellH * 1.08}px ${FONT_FAMILY}`;
-      ctx.textBaseline = "top";
+    const toWorld = (sx, sy) => [(sx - fx - driftX) / zoom + fx, (sy - fy - driftY) / zoom + fy];
+    const [mx, my] = toWorld(cursorSystem.state.sx, cursorSystem.state.sy);
+    const R = cursorSystem.state.radius / zoom;
+    const pres = cursorSystem.state.presence;
 
-      let lastColor = "";
-      let lastAlpha = -1;
-      const highlights = [];
+    cursorSystem.drawSpotlightAndTrail(ctx, toWorld, zoom, dark, motion);
+    eyeSystem.update(dt, totalTime, portrait, mx, my, pres, motion);
 
-      const cells = portrait.cells;
-      for (let i = 0; i < cells.length; i++) {
-        const cell = cells[i];
-        const cellProgress = (revealElapsed - cell.delay) / 0.65;
-        if (cellProgress <= 0) continue;
+    const chestX = portrait.offsetX + portrait.cols * portrait.cellW * 0.5;
+    const rippleWorld = cursorSystem.ripples.map((rp) => {
+      const [x, y] = toWorld(rp.x, rp.y);
+      return { x, y, age: revealTime - rp.t };
+    });
 
-        let ch = cell.ch;
-        let color = cell.color;
-        let alpha = cell.alpha * fadeIn;
-        const settled = Engine.smoothstep(0.55, 1.25, cellProgress);
+    ctx.font = `bold ${portrait.cellH * 1.1}px ${FONT}`;
+    ctx.textBaseline = "top";
+    let lastStyle = "";
+    const glowing = [];
 
-        if (cellProgress < 1) {
-          alpha *= cellProgress;
-          const idx = ((totalTime * 26 + cell.seed * 60) | 0) % SCRAMBLE_GLYPHS.length;
-          ch = SCRAMBLE_GLYPHS[idx];
-        } else if (cell.eye) {
-          const sampled = eyeSystem.sampleEyeCell(cell, portrait, isDark);
-          if (sampled) {
-            ch = sampled.ch;
-            color = sampled.color;
-          }
-        }
+    const cells = portrait.cells;
+    for (let i = 0; i < cells.length; i++) {
+      const cell = cells[i];
+      const p = (revealTime - cell.delay) / 0.7;
+      if (p <= 0) continue;
 
-        if (ch === " ") continue;
+      let ch = cell.ch;
+      let color = cell.color;
+      let alpha = cell.fade;
+      if (p < 1) {
+        alpha *= p;
+        ch = SCRAMBLE[((revealTime * 30 + cell.seed * 100) | 0) % SCRAMBLE.length];
+      }
 
-        let x = portrait.offsetX + cell.c * portrait.cellW;
-        let y = portrait.offsetY + cell.r * portrait.cellH;
+      let x = portrait.offsetX + cell.c * portrait.cellW;
+      let y = portrait.offsetY + cell.r * portrait.cellH;
+      let glow = 0;
 
-        // Organic layered chest/shoulder breathing (zeroed on face core)
-        if (cell.breathWeight > 0) {
-          const b = cell.breathWeight * settled;
-          y -= breathe * 2.8 * b;
-          const centerOffset = x - viewW * 0.5;
-          x += (centerOffset * 0.0055 * breathe + sway * 1.25) * b;
-        }
+      const lower = Engine.smooth(0.45, 1, cell.body);
+      y -= breathe * 3.2 * lower;
+      x += (x - chestX) * 0.006 * breathe * lower + Math.sin(totalTime * 0.55) * 1.6 * lower * motion;
 
-        // Coherent strand-based wavy hair breeze
-        if (cell.hairWeight > 0) {
-          const tHair = totalTime * cell.strandSpeed + cell.strandPhase;
-          const wave1 = Math.sin(tHair - cell.r * 0.085);
-          const wave2 = Math.sin(tHair * 0.53 + cell.c * 0.06 - cell.r * 0.04) * 0.55;
-          const breeze = (0.35 + 0.65 * cell.windSide) * cell.hairWeight * motionScale * settled;
-          x += (wave1 * 1.9 + wave2 * 1.4 + 0.55) * breeze;
-          y += Math.cos(tHair * 0.7 + cell.r * 0.06) * 0.85 * breeze;
-        }
+      if (cell.hair) {
+        const w = cell.hair * motion * cell.sAmp;
+        const sp = cell.sSpeed;
+        const ph = cell.sPhase;
+        const gust = Math.pow(0.5 + 0.5 * Math.sin(totalTime * sp + ph - cell.r * 0.09), 2);
+        const flutter = Math.sin(totalTime * sp * 3.1 + cell.r * 0.35 + ph * 2) * 0.25;
+        x += (gust * 2.4 + flutter) * w * portrait.cellW;
+        y += (-0.2 * gust * 2.4) * w * portrait.cellH * 0.6;
+      }
 
-        // Gentle low-frequency wave along outer silhouette and peripheral glyphs
-        if (cell.waveWeight > 0) {
-          const pWaveX =
-            Math.sin(totalTime * 0.58 + cell.r * 0.075 + cell.c * 0.03) +
-            0.45 * Math.sin(totalTime * 0.31 - cell.r * 0.045 + cell.c * 0.05);
-          const pWaveY = Math.cos(totalTime * 0.44 + cell.c * 0.06 - cell.r * 0.04);
-          const pAmp = cell.waveWeight * motionScale * settled;
-          x += pWaveX * 1.35 * pAmp;
-          y += pWaveY * 0.85 * pAmp;
-          alpha *= 1 - 0.08 * cell.waveWeight * (0.5 - 0.5 * Math.cos(totalTime * 0.9 + cell.seed * 6.283));
-        }
-
-        // Smooth sinusoidal cursor wave reaction
-        let glow = 0;
-        if (cur.presence > 0.01 && motionScale > 0.05) {
-          const dx = x - cur.sx;
-          const dy = y - cur.sy;
-          const d2 = dx * dx + dy * dy;
-          if (d2 < R2) {
-            const d = Math.sqrt(d2) || 1;
-            const falloff = Math.pow(1 - d2 / R2, 2) * cur.presence;
-            const wave = Math.sin(d * 0.075 - totalTime * 4.2);
-            const push = (0.45 + 0.55 * wave) * falloff * (3.6 + cur.speed * 3.8) * motionScale;
-            x += (dx / d) * push;
-            y += (dy / d) * push;
-            glow = Math.max(0, 0.5 + 0.5 * wave) * falloff * (0.42 + cur.speed * 0.35);
-          }
-        }
-
-        // Soft expanding click ripples
-        for (let rIdx = 0; rIdx < cursorSystem.ripples.length; rIdx++) {
-          const rp = cursorSystem.ripples[rIdx];
-          const age = totalTime - rp.t;
-          const ringRadius = age * 380;
-          const rdx = x - rp.x;
-          const rdy = y - rp.y;
-          const dist = Math.hypot(rdx, rdy);
-          const band = 1 - Math.abs(dist - ringRadius) / 52;
-          if (band > 0) {
-            const k = band * band * (1 - age / 2.2);
-            x += (rdx / (dist || 1)) * k * 9 * motionScale;
-            y += (rdy / (dist || 1)) * k * 9 * motionScale;
-            glow = Math.max(glow, k * 0.75);
-          }
-        }
-
-        if (color !== lastColor) {
-          ctx.fillStyle = color;
-          lastColor = color;
-        }
-        if (Math.abs(alpha - lastAlpha) > 0.02) {
-          ctx.globalAlpha = alpha;
-          lastAlpha = alpha;
-        }
-
-        ctx.fillText(ch, x, y);
-        if (glow > 0.05) {
-          highlights.push(ch, x, y, glow);
+      if (cell.eye && p >= 1) {
+        const sampled = eyeSystem.sampleEyeCell(cell, portrait, dark);
+        if (sampled) {
+          ch = sampled.ch;
+          color = sampled.color;
         }
       }
 
-      if (highlights.length) {
-        ctx.fillStyle = isDark ? "#d8ff55" : "#111111";
-        for (let h = 0; h < highlights.length; h += 4) {
-          ctx.globalAlpha = Math.min(0.85, highlights[h + 3]);
-          ctx.fillText(highlights[h], highlights[h + 1], highlights[h + 2]);
+      if (pres > 0.01) {
+        const dx = x - mx;
+        const dy = y - my;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < R * R) {
+          const d = Math.sqrt(d2) || 1;
+          const f = Math.pow(1 - d2 / (R * R), 2) * pres;
+          const wave = Math.sin(d * 0.09 - totalTime * 6);
+          const push = wave * f * 4.5 * motion;
+          x += (dx / d) * push;
+          y += (dy / d) * push;
+          glow = Math.max(0, wave) * f * 0.6;
         }
       }
-      ctx.globalAlpha = 1;
 
-      // Calibration overlay guide
-      if (calibStep) {
-        ctx.save();
-        ctx.strokeStyle = "#d8ff55";
-        ctx.fillStyle = "#d8ff55";
-        ctx.lineWidth = 1.5;
-        for (const [px, py] of calibStep.points) {
-          const sx = portrait.offsetX + px * portrait.cols * portrait.cellW;
-          const sy = portrait.offsetY + py * portrait.rows * portrait.cellH;
-          ctx.beginPath();
-          ctx.arc(sx, sy, 5, 0, Math.PI * 2);
-          ctx.stroke();
+      for (let rIdx = 0; rIdx < rippleWorld.length; rIdx++) {
+        const rp = rippleWorld[rIdx];
+        const radius = rp.age * 420;
+        const rdx = x - rp.x;
+        const rdy = y - rp.y;
+        const rd = Math.hypot(rdx, rdy);
+        const band = 1 - Math.abs(rd - radius) / 50;
+        if (band > 0) {
+          const k = band * band * (1 - rp.age / 2.5);
+          x += (rdx / (rd || 1)) * k * 10;
+          y += (rdy / (rd || 1)) * k * 10;
+          glow = Math.max(glow, k);
         }
-        ctx.restore();
       }
+
+      if (p >= 1 && Engine.hash(cell.c, cell.r, Math.floor(totalTime * 4)) > 0.996) {
+        glow = Math.max(glow, 0.6);
+      }
+      if (ch === " ") continue;
+
+      if (color + alpha !== lastStyle) {
+        ctx.fillStyle = color;
+        ctx.globalAlpha = alpha;
+        lastStyle = color + alpha;
+      }
+      ctx.fillText(ch, x, y);
+      if (glow > 0.03) glowing.push(ch, x, y, glow * cell.fade);
     }
 
-    drawPostFX(isDark);
+    ctx.fillStyle = dark ? "#ffffff" : "#000000";
+    for (let i = 0; i < glowing.length; i += 4) {
+      ctx.globalAlpha = Math.min(1, glowing[i + 3] * 0.8);
+      ctx.fillText(glowing[i], glowing[i + 1], glowing[i + 2]);
+    }
+    ctx.globalAlpha = 1;
+
+    if (debug) {
+      ctx.globalAlpha = 0.4;
+      ctx.drawImage(currentImage, portrait.offsetX, portrait.offsetY, portrait.cols * portrait.cellW, portrait.rows * portrait.cellH);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = "lime";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(
+        portrait.offsetX + face.x * portrait.cols * portrait.cellW,
+        portrait.offsetY + face.y * portrait.rows * portrait.cellH,
+        face.w * portrait.cols * portrait.cellW,
+        face.h * portrait.rows * portrait.cellH,
+        0, 0, Math.PI * 2
+      );
+      for (let i = 0; i < portrait.eyes.length; i++) {
+        const e = portrait.eyes[i];
+        ctx.moveTo(portrait.offsetX + (e.cx + e.rx) * portrait.cellW, portrait.offsetY + e.cy * portrait.cellH);
+        ctx.ellipse(portrait.offsetX + e.cx * portrait.cellW, portrait.offsetY + e.cy * portrait.cellH, e.rx * portrait.cellW, e.ry * portrait.cellH, 0, 0, Math.PI * 2);
+      }
+      ctx.stroke();
+    }
+
+    ctx.restore();
+    if (dark) drawBloom();
+    drawLens(revealTime, dark);
   }
 
-  // Event listeners
-  function onPointerMove(e) {
-    cursorSystem.onMove(e.clientX, e.clientY);
+  // Events
+  global.addEventListener("dragover", (e) => e.preventDefault());
+  global.addEventListener("drop", (e) => {
+    e.preventDefault();
+    loadFile(e.dataTransfer.files[0]);
+  });
+  if (picker) {
+    picker.addEventListener("change", () => {
+      loadFile(picker.files[0]);
+      picker.value = "";
+    });
   }
-  function onPointerLeave() {
-    cursorSystem.onLeave();
+
+  if (controls) {
+    controls.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-action]");
+      if (!btn) return;
+      const action = btn.dataset.action;
+      if (action === "open" && picker) picker.click();
+      else if (action === "calibrate") startCalib();
+      else if (action === "theme") toggleTheme();
+      else if (action === "replay") { revealTime = 0; }
+      else if (action === "debug") toggleDebug();
+      else if (action === "save") saveFrame();
+    });
   }
-  function onPointerDown(e) {
-    if (e.target.closest && e.target.closest("#intro, #dock, #panel, #status")) return;
-    if (calibStep) {
-      handleCalibrationClick(e.clientX, e.clientY);
+
+  global.addEventListener("pointermove", (e) => cursorSystem.onMove(e.clientX, e.clientY));
+  document.addEventListener("pointerleave", () => cursorSystem.onLeave());
+  global.addEventListener("blur", () => cursorSystem.onLeave());
+  global.addEventListener("pointerdown", (e) => {
+    if (e.target.closest && e.target.closest("#welcome, #toast pre, #controls")) return;
+    if (calib && calib.done) {
+      calib = null;
+      showToast("");
+      syncControlStates();
+      return;
+    }
+    if (calib) {
+      calibClick(e.clientX, e.clientY);
       return;
     }
     cursorSystem.onMove(e.clientX, e.clientY);
-    cursorSystem.addRipple(e.clientX, e.clientY, totalTime);
-  }
-
-  function onDragOver(e) {
-    e.preventDefault();
-    if (dom.dropRing) dom.dropRing.hidden = false;
-  }
-  function onDragLeave(e) {
-    if (e.relatedTarget === null && dom.dropRing) dom.dropRing.hidden = true;
-  }
-  function onDrop(e) {
-    e.preventDefault();
-    if (dom.dropRing) dom.dropRing.hidden = true;
-    loadImageFile(e.dataTransfer.files[0]);
-  }
-
-  function onKeyDown(e) {
-    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
-    const k = e.key.toLowerCase();
-    if (k === "c") startCalibration();
-    else if (k === "t") {
-      options.theme = options.theme === "dark" ? "light" : "dark";
-      localStorage.setItem("photo-in-code-v2-theme", options.theme);
-      applyThemeUI();
-      rebuild();
-    } else if (k === "b") {
-      if (dom.blinkToggle) {
-        dom.blinkToggle.checked = !dom.blinkToggle.checked;
-        eyeSystem.setBlinkEnabled(dom.blinkToggle.checked);
-      }
-    } else if (k === "r") {
-      revealElapsed = 0;
-    } else if (k === "s") {
-      exportPNG();
-    } else if (k === "escape" && calibStep) {
-      calibStep = null;
-      if (dom.calibBtn) dom.calibBtn.setAttribute("aria-pressed", "false");
-      showStatus("Calibration cancelled.", 2000);
-    }
-  }
-
-  let resizeTimer = 0;
-  function onResize() {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(rebuild, 120);
-  }
-
-  function onMotionChange(e) {
-    reduceMotion = e.matches;
-  }
-
-  // Bind DOM controls
-  if (dom.fileInput) {
-    dom.fileInput.addEventListener("change", () => {
-      loadImageFile(dom.fileInput.files[0]);
-      dom.fileInput.value = "";
-    });
-  }
-  if (dom.sampleBtn) {
-    dom.sampleBtn.addEventListener("click", () => {
-      setPortraitSource(Engine.createSamplePortrait(), "Studio Sample");
-    });
-  }
-  if (dom.newPhotoBtn && dom.fileInput) {
-    dom.newPhotoBtn.addEventListener("click", () => dom.fileInput.click());
-  }
-  if (dom.togglePanel && dom.panel) {
-    dom.togglePanel.addEventListener("click", () => {
-      const open = dom.panel.hidden;
-      dom.panel.hidden = !open;
-      dom.togglePanel.setAttribute("aria-expanded", String(open));
-    });
-  }
-  if (dom.density) {
-    dom.density.addEventListener("change", () => {
-      options.density = dom.density.value;
-      rebuild();
-    });
-  }
-  if (dom.resolution) {
-    dom.resolution.addEventListener("input", () => {
-      options.resolution = Number(dom.resolution.value);
-      if (dom.resolutionVal) dom.resolutionVal.textContent = options.resolution + "px";
-      rebuild();
-    });
-  }
-  if (dom.brightness) {
-    dom.brightness.addEventListener("input", () => {
-      options.brightness = Number(dom.brightness.value);
-      if (dom.brightnessVal) dom.brightnessVal.textContent = (options.brightness > 0 ? "+" : "") + options.brightness;
-      rebuild();
-    });
-  }
-  if (dom.contrast) {
-    dom.contrast.addEventListener("input", () => {
-      options.contrast = Number(dom.contrast.value);
-      if (dom.contrastVal) dom.contrastVal.textContent = options.contrast.toFixed(2);
-      rebuild();
-    });
-  }
-  if (dom.blinkToggle) {
-    dom.blinkToggle.addEventListener("change", () => {
-      eyeSystem.setBlinkEnabled(dom.blinkToggle.checked);
-    });
-  }
-  if (dom.calibBtn) dom.calibBtn.addEventListener("click", startCalibration);
-  if (dom.themeBtn) {
-    dom.themeBtn.addEventListener("click", () => {
-      options.theme = options.theme === "dark" ? "light" : "dark";
-      localStorage.setItem("photo-in-code-v2-theme", options.theme);
-      applyThemeUI();
-      rebuild();
-    });
-  }
-  if (dom.replayBtn) dom.replayBtn.addEventListener("click", () => { revealElapsed = 0; });
-  if (dom.exportBtn) dom.exportBtn.addEventListener("click", exportPNG);
-
-  global.addEventListener("pointermove", onPointerMove);
-  document.addEventListener("pointerleave", onPointerLeave);
-  global.addEventListener("blur", onPointerLeave);
-  global.addEventListener("pointerdown", onPointerDown);
-  global.addEventListener("dragover", onDragOver);
-  global.addEventListener("dragleave", onDragLeave);
-  global.addEventListener("drop", onDrop);
-  global.addEventListener("keydown", onKeyDown);
-  global.addEventListener("resize", onResize);
-  if (reduceMotionQuery.addEventListener) reduceMotionQuery.addEventListener("change", onMotionChange);
-
-  global.addEventListener("beforeunload", () => {
-    cancelAnimationFrame(rafId);
-    global.removeEventListener("pointermove", onPointerMove);
-    document.removeEventListener("pointerleave", onPointerLeave);
-    global.removeEventListener("blur", onPointerLeave);
-    global.removeEventListener("pointerdown", onPointerDown);
-    global.removeEventListener("dragover", onDragOver);
-    global.removeEventListener("dragleave", onDragLeave);
-    global.removeEventListener("drop", onDrop);
-    global.removeEventListener("keydown", onKeyDown);
-    global.removeEventListener("resize", onResize);
+    cursorSystem.addRipple(e.clientX, e.clientY, revealTime);
   });
 
-  applyThemeUI();
-  rebuild();
-  rafId = requestAnimationFrame(renderFrame);
+  global.addEventListener("keydown", (e) => {
+    const k = e.key.toLowerCase();
+    if (k === "t") toggleTheme();
+    if (k === "s") saveFrame();
+    if (k === "r") { revealTime = 0; }
+    if (k === "d") toggleDebug();
+    if (k === "c") startCalib();
+    if (k === "escape" && calib) {
+      calib = null;
+      showToast("");
+      syncControlStates();
+    }
+  });
+
+  let resizeTimer;
+  global.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(build, 150);
+  });
+
+  applyTheme();
+  build();
+  if (welcome) welcome.hidden = false;
+  requestAnimationFrame(frame);
 })(window);

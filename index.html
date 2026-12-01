@@ -2,106 +2,50 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#07080a" />
-  <meta name="description" content="PHOTO-IN-CODE — Interactive ASCII Portrait Studio with real-time eye tracking, natural blinking, and ultra-smooth cursor lighting. Processed locally in your browser." />
-  <meta property="og:title" content="PHOTO-IN-CODE — Interactive ASCII Portrait Studio" />
-  <meta property="og:description" content="Turn any photograph into a living ASCII portrait with eye tracking, natural blinking, and fluid cursor lighting." />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#050506" />
+  <meta name="description" content="PHOTO-IN-CODE: Turn a photograph into a living portrait made of animated ASCII characters. Processed locally in your browser." />
+  <meta property="og:title" content="PHOTO-IN-CODE — Animated ASCII Portrait" />
+  <meta property="og:description" content="Turn a photograph into a living portrait made of animated ASCII characters. Processed locally in your browser." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://xeroxxx69.github.io/Photo-In-Code/" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2307080a'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23d8ff55' font-family='monospace' font-size='22' font-weight='700'%3EP/C%3C/text%3E%3C/svg%3E" />
-  <title>PHOTO-IN-CODE — Interactive ASCII Portrait Studio</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23050506'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23d8ff55' font-family='monospace' font-size='22' font-weight='bold'%3EP/C%3C/text%3E%3C/svg%3E" />
+  <title>PHOTO-IN-CODE — Animated ASCII Portrait</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body data-theme="dark">
-  <canvas id="stage" aria-label="Interactive animated ASCII portrait canvas"></canvas>
+<body>
+  <canvas id="portrait" aria-label="An animated portrait drawn with ASCII characters"></canvas>
 
-  <div id="dropRing" hidden aria-hidden="true">
-    <div class="drop-ring-box">DROP IMAGE TO RENDER</div>
-  </div>
-
-  <main id="intro" aria-label="Welcome to PHOTO-IN-CODE">
-    <div class="intro-shell">
-      <div class="badge">[ P / C ] &nbsp; STUDIO ENGINE</div>
-      <h1>PHOTO<span>-</span>IN<span>-</span>CODE</h1>
-      <p class="subtitle">
-        Reconstruct any photograph into a living ASCII portrait with binocular eye tracking,
-        natural blinking, and fluid cursor lighting.
-      </p>
-
-      <div class="intro-actions">
-        <label class="btn btn-primary" for="fileInput">
-          UPLOAD PHOTOGRAPH <span aria-hidden="true">↗</span>
-          <input id="fileInput" type="file" accept="image/*" hidden />
-        </label>
-        <button id="sampleBtn" class="btn btn-ghost" type="button">TRY STUDIO SAMPLE</button>
-      </div>
-
-      <p class="hint">OR DRAG AND DROP AN IMAGE ANYWHERE ON SCREEN</p>
-
-      <ul class="specs" aria-label="Core capabilities">
-        <li>60 FPS CANVAS</li>
-        <li>EYE TRACKING</li>
-        <li>NATURAL BLINKING</li>
-        <li>100% LOCAL PRIVACY</li>
-      </ul>
-
-      <footer class="intro-footer">
-        <a href="https://github.com/xeroxxx69/Photo-In-Code" target="_blank" rel="noopener noreferrer">
-          github.com/xeroxxx69/Photo-In-Code
-        </a>
-      </footer>
+  <main id="welcome">
+    <div class="intro-mark" aria-hidden="true">[ P / C ]</div>
+    <p class="eyebrow">A DIGITAL PORTRAIT EXPERIMENT</p>
+    <h1>PHOTO<span>-</span>IN<span>-</span>CODE</h1>
+    <p class="lede">Your photograph, rebuilt character by character.<br />Then brought to life.</p>
+    <label class="button" for="picker">SELECT A PHOTOGRAPH <span aria-hidden="true">↗</span>
+      <input id="picker" type="file" accept="image/*" hidden />
+    </label>
+    <p class="drop-note">OR DROP AN IMAGE ANYWHERE ON THIS SCREEN</p>
+    <div class="feature-line">
+      <span>REAL-TIME ASCII</span><i></i><span>LIVE MOTION</span><i></i><span>LOCAL PROCESSING</span>
     </div>
+    <p class="privacy-note">YOUR IMAGE STAYS IN THIS BROWSER. NOTHING IS UPLOADED.</p>
+    <a class="repo-link" href="https://github.com/xeroxxx69/Photo-In-Code" target="_blank" rel="noopener noreferrer">GITHUB / XEROXXX69</a>
+    <div class="corner corner-tl"></div><div class="corner corner-tr"></div>
+    <div class="corner corner-bl"></div><div class="corner corner-br"></div>
   </main>
 
-  <div id="status" role="status" aria-live="polite" hidden></div>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
 
-  <div id="dock" hidden>
-    <div class="dock-bar">
-      <button id="newPhotoBtn" class="dock-btn" type="button" title="Upload new photograph">PHOTO</button>
-      <button id="calibBtn" class="dock-btn" type="button" title="Calibrate eyes and chin (C)">CALIBRATE</button>
-      <button id="themeBtn" class="dock-btn" type="button" title="Switch dark/light theme (T)">LIGHT THEME</button>
-      <button id="replayBtn" class="dock-btn" type="button" title="Replay reveal (R)">REPLAY</button>
-      <button id="exportBtn" class="dock-btn" type="button" title="Export PNG (S)">EXPORT</button>
-      <button id="togglePanel" class="dock-btn dock-accent" type="button" aria-expanded="false" aria-controls="panel">
-        TUNE
-      </button>
-    </div>
+  <nav id="controls" aria-label="Portrait controls" hidden>
+    <button type="button" data-action="open" title="Load a new photograph">PHOTO</button>
+    <button type="button" data-action="calibrate" title="Calibrate eyes and chin (C)">CALIBRATE</button>
+    <button type="button" data-action="theme" title="Toggle dark / paper theme (T)">THEME</button>
+    <button type="button" data-action="replay" title="Replay reveal (R)">REPLAY</button>
+    <button type="button" data-action="debug" title="Toggle debug overlay (D)">DEBUG</button>
+    <button type="button" data-action="save" title="Save frame as PNG (S)">SAVE</button>
+  </nav>
 
-    <section id="panel" aria-label="Portrait tuning controls" hidden>
-      <div class="control-row">
-        <label for="density">DENSITY</label>
-        <select id="density">
-          <option value="minimal">Minimal</option>
-          <option value="balanced" selected>Balanced</option>
-          <option value="detailed">Detailed</option>
-          <option value="dense">Dense</option>
-        </select>
-      </div>
-
-      <div class="control-row">
-        <label for="resolution">GLYPH SIZE <span id="resolutionVal">9px</span></label>
-        <input id="resolution" type="range" min="6" max="16" step="1" value="9" />
-      </div>
-
-      <div class="control-row">
-        <label for="brightness">BRIGHTNESS <span id="brightnessVal">0</span></label>
-        <input id="brightness" type="range" min="-40" max="40" step="2" value="0" />
-      </div>
-
-      <div class="control-row">
-        <label for="contrast">CONTRAST <span id="contrastVal">1.12</span></label>
-        <input id="contrast" type="range" min="0.6" max="1.8" step="0.04" value="1.12" />
-      </div>
-
-      <div class="control-row control-switch">
-        <label for="blinkToggle">NATURAL BLINKING (B)</label>
-        <input id="blinkToggle" type="checkbox" checked />
-      </div>
-    </section>
-  </div>
-
-  <div class="watermark" aria-hidden="true">PHOTO-IN-CODE <span>//</span> XEROXXX69</div>
+  <div class="brand-tag" aria-hidden="true">PHOTO-IN-CODE <span>///</span> LIVE RENDER</div>
 
   <script defer src="./src/ascii-engine.js"></script>
   <script defer src="./src/eye-blink.js"></script>

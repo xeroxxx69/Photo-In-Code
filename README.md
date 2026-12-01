@@ -1,33 +1,34 @@
 # PHOTO-IN-CODE
 
-**Interactive ASCII Portrait Studio** — Reconstruct any photograph into a living, 60 FPS ASCII portrait with binocular eye tracking, natural randomized blinking, and ultra-smooth cursor lighting.
+**An animated ASCII portrait engine.** Turn a photograph into a full-screen portrait made from glowing characters. The portrait reveals itself from a close-up zoom, breathes, sways, blinks, tracks the pointer, and responds to movement with ripples and light.
 
 - **Repository:** https://github.com/xeroxxx69/Photo-In-Code
-- **Live Site (GitHub Pages):** https://xeroxxx69.github.io/Photo-In-Code/
+- **GitHub Pages:** https://xeroxxx69.github.io/Photo-In-Code/
 
 ## Features
 
-- **Realistic Eye Tracking:** Automatically estimates eye regions on upload (with optional 3-click manual calibration) and smoothly tracks the cursor within natural eye-socket boundaries without distorting the rest of the face.
-- **Natural Blinking System:** Randomized inter-blink intervals, asymmetric eyelid close/open curves, occasional double blinks, and a toggle to disable blinking.
-- **Ultra-Smooth Cursor FX:** Frame-rate-independent exponential pointer interpolation, velocity-reactive spotlight, subtle trailing glow, soft click ripples, and gentle ASCII character reactions.
-- **Original ASCII Portrait Engine:** Local Canvas 2D rendering with adjustable character density (`Minimal`, `Balanced`, `Detailed`, `Dense`), glyph resolution (`6px`–`16px`), brightness, contrast, dark/light themes, and PNG export.
-- **Cinematic Atmosphere:** Radial reveal animation, subtle chest breathing, outer hair sway, ambient ASCII particles, vignette, and pre-baked film grain.
-- **100% Local Privacy:** Photographs are processed entirely in your browser; nothing is uploaded to any server.
+- Full-window Canvas 2D renderer with responsive layout and high-DPI support
+- Luminance- and local-contrast-mapped ASCII character portrait with original photo color retention
+- Cinematic close-up zoom reveal with scrambled glyphs settling into place
+- Flowing organic motion: breathing, macro camera drift, coherent hair strand gusts, and 4× subpixel flyaway hair wisps
+- Automatic eye-region estimation + 3-point manual calibration (`C`), smooth binocular pupil tracking, and randomized asymmetric blinking (with occasional double blinks)
+- Full-screen animated ASCII backdrop with diagonal light beam and 90 floating dust motes
+- Exponential cursor spotlight, trailing glow, sinusoidal cursor ripple, expanding click ripples, dark-mode bloom, vignette, and film grain
+- Dark and paper themes (`T`), debug overlay (`D`), replay (`R`), and PNG export (`S`)
+- 100% local browser processing; no upload endpoint or analytics
 
 ## Controls
 
 | Input | Action |
 |---|---|
-| Upload / Drag & Drop / **PHOTO** | Load a local photograph |
-| **TRY STUDIO SAMPLE** | Render the built-in procedural studio portrait |
-| Move pointer | Smooth spotlight, trailing glow, and eye tracking |
-| Click / Tap | Emit an expanding character ripple |
+| Select a photograph / drag & drop / **PHOTO** | Load a local image |
+| Move pointer | Spotlight, trailing glow, character ripple, and eye tracking |
+| Click or tap | Emit an expanding ripple |
 | `C` / **CALIBRATE** | 3-point eye & chin calibration (`Esc` to cancel) |
-| `B` / **NATURAL BLINKING** | Toggle automatic blinking |
-| `T` / **LIGHT/DARK THEME** | Switch between dark and light themes |
-| `R` / **REPLAY** | Replay the cinematic opening reveal |
-| `S` / **EXPORT** | Download the current frame as `photo-in-code.png` |
-| **TUNE** | Open/close density, glyph size, brightness, and contrast controls |
+| `D` / **DEBUG** | Toggle the green calibration overlay |
+| `T` / **THEME** | Toggle dark / paper theme |
+| `R` / **REPLAY** | Replay the cinematic close-up reveal |
+| `S` / **SAVE** | Download the current frame as `photo-in-code.png` |
 
 ## Run Locally
 
@@ -35,8 +36,13 @@
    ```bash
    git clone https://github.com/xeroxxx69/Photo-In-Code.git
    ```
-2. Open `index.html` directly in a modern browser, or serve the folder with any static server.
+2. Open `index.html` directly in a modern browser, or serve the folder with any static HTTP server.
 
-## Deployment (GitHub Pages)
+## Credits & Attribution
 
-This repository includes `.nojekyll` and `.github/workflows/pages.yml` for automatic static deployment to GitHub Pages on pushes to `main`.
+PHOTO-IN-CODE is an independent adaptation inspired by Animated ASCII Portrait.
+
+Original reference project:
+https://github.com/pranjal-samaiya/animated-ascii-portrait
+
+The original project is distributed under the MIT License. Original license terms and notices are respected, and this repository contains an independently structured implementation with custom branding, controls, and eye-tracking/animation refinements.
