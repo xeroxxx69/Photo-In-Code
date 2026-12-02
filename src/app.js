@@ -336,7 +336,7 @@
       return { x, y, age: revealTime - rp.t };
     });
 
-    ctx.font = `bold ${portrait.cellH * 1.48}px ${FONT}`;
+    ctx.font = `bold ${portrait.cellH * 1.62}px ${FONT}`;
     ctx.textBaseline = "middle";
     let lastColor = "";
     let lastAlpha = -1;
@@ -359,7 +359,7 @@
 
       let x = portrait.offsetX + (cell.c + 0.5) * portrait.cellW;
       let y = portrait.offsetY + (cell.r + 0.5) * portrait.cellH;
-      let glow = 0;
+      let glow = dark && p >= 1 ? (cell.glowBase || 0) : 0;
 
       const lower = Engine.smooth(0.45, 1, cell.body);
       y -= breathe * 3.0 * lower;
@@ -429,7 +429,7 @@
       if (glow > 0.04) glowing.push(ch, x, y, glow * cell.fade);
     }
 
-    ctx.fillStyle = dark ? "#ffffff" : "#000000";
+    ctx.fillStyle = dark ? "#fff3d6" : "#000000";
     for (let i = 0; i < glowing.length; i += 4) {
       ctx.globalAlpha = Math.min(1, glowing[i + 3] * 0.8);
       ctx.fillText(glowing[i], glowing[i + 1], glowing[i + 2]);

@@ -8,8 +8,8 @@
   "use strict";
 
   const DOT = ".";
-  const CHAR_ASPECT = 0.74;
-  const CHAR_SIZE = 5.6;
+  const CHAR_ASPECT = 0.76;
+  const CHAR_SIZE = 4.9;
   const REVEAL_SECONDS = 3.4;
 
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -90,25 +90,29 @@
       const cell = portrait.cells[i];
       const { lum, R, G, B } = cell;
       const n = clamp(((dark ? lum : 1 - lum) - 0.02) / 0.96, 0, 1);
-      // Higher dot opacity for darker regions, lower opacity for lighter regions
       const shadeOpacity = dark
-        ? 0.58 + 0.42 * (1 - lum)
+        ? 0.54 + 0.46 * Math.pow(n, 0.65)
         : 0.18 + 0.82 * Math.pow(1 - lum, 0.9);
-      cell.ink = shadeOpacity * (0.35 + 0.65 * cell.fade);
+      cell.ink = shadeOpacity * (0.45 + 0.55 * cell.fade);
       cell.ch = DOT;
+      cell.glowBase = dark && n > 0.56 ? ((n - 0.56) / 0.44) * 0.48 * cell.fade : 0;
 
       const grey = (R + G + B) / 3;
-      const sat = 1.18;
+      const sat = 1.24;
       let r = clamp(grey + (R - grey) * sat, 0, 255);
       let g = clamp(grey + (G - grey) * sat, 0, 255);
       let b = clamp(grey + (B - grey) * sat, 0, 255);
 
       if (dark) {
-        // Preserve true photo color gradients with clean luminance lift
-        const lift = 0.22 + 0.78 * Math.pow(n, 0.82);
-        r = clamp(r * (0.45 + 0.65 * lift) + 28 * lift, 0, 255) | 0;
-        g = clamp(g * (0.45 + 0.65 * lift) + 28 * lift, 0, 255) | 0;
-        b = clamp(b * (0.45 + 0.65 * lift) + 28 * lift, 0, 255) | 0;
+        // Brighter warm-white, amber, orange & golden luminance lift while preserving highlights
+        const lift = Math.pow(n, 0.66);
+        const warmMix = 0.22 * lift;
+        const baseR = r * (0.62 + 0.78 * lift) + 46 * lift;
+        const baseG = g * (0.58 + 0.72 * lift) + 34 * lift;
+        const baseB = b * (0.52 + 0.62 * lift) + 18 * lift;
+        r = clamp(baseR * (1 - warmMix) + 250 * warmMix, 0, 248) | 0;
+        g = clamp(baseG * (1 - warmMix) + 206 * warmMix, 0, 236) | 0;
+        b = clamp(baseB * (1 - warmMix) + 142 * warmMix, 0, 214) | 0;
       } else {
         const m = Math.max(r, g, b, 1);
         const value = 125 - n * 112;
@@ -224,8 +228,8 @@
 
     const imgAspect = (image.width || 1) / (image.height || 1);
     const portraitH = W >= H ? H * (imgAspect > 1 ? 1.0 : 1.06) : Math.min(H * 0.9, (W * 0.96) / imgAspect);
-    const rows = clamp(Math.round(portraitH / CHAR_SIZE), 68, 170);
-    const cols = Math.max(36, Math.round((rows * imgAspect) / CHAR_ASPECT));
+    const rows = clamp(Math.round(portraitH / CHAR_SIZE), 76, 185);
+    const cols = Math.max(40, Math.round((rows * imgAspect) / CHAR_ASPECT));
     const cellH = portraitH / rows;
     const cellW = cellH * CHAR_ASPECT;
     const offsetX = (W - cols * cellW) * 0.5;
@@ -282,7 +286,7 @@
         const R = px[i], G = px[i + 1], B = px[i + 2];
         const base = lumAt(c, r);
         const detail = base - localMean(c, r);
-        const lum = clamp(base + detail * 0.55, 0, 1);
+        const lum = clamp(base + detail * 0.75, 0, 1);
 
         const cell = {
           c,
