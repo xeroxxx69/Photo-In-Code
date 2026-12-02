@@ -7,9 +7,9 @@
 (function (global) {
   "use strict";
 
-  const RAMP = "  .:-~=+*?!7%8@0";
-  const CHAR_ASPECT = 0.6;
-  const CHAR_SIZE = 9.5;
+  const DOT = ".";
+  const CHAR_ASPECT = 0.74;
+  const CHAR_SIZE = 5.6;
   const REVEAL_SECONDS = 3.4;
 
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -89,21 +89,33 @@
     for (let i = 0; i < portrait.cells.length; i++) {
       const cell = portrait.cells[i];
       const { lum, R, G, B } = cell;
-      const n = clamp(((dark ? lum : 1 - lum) - 0.04) / 0.92, 0, 1);
-      const ink = (0.2 + 0.8 * Math.pow(n, 0.85)) * (0.45 + 0.55 * cell.fade);
-      cell.ink = ink;
-      cell.ch = cell.wisp || RAMP[clamp(Math.round(ink * (RAMP.length - 1)), 0, RAMP.length - 1)];
+      const n = clamp(((dark ? lum : 1 - lum) - 0.02) / 0.96, 0, 1);
+      // Higher dot opacity for darker regions, lower opacity for lighter regions
+      const shadeOpacity = dark
+        ? 0.58 + 0.42 * (1 - lum)
+        : 0.18 + 0.82 * Math.pow(1 - lum, 0.9);
+      cell.ink = shadeOpacity * (0.35 + 0.65 * cell.fade);
+      cell.ch = DOT;
 
       const grey = (R + G + B) / 3;
-      const sat = 1.35;
-      let r = grey + (R - grey) * sat;
-      let g = grey + (G - grey) * sat;
-      let b = grey + (B - grey) * sat;
-      const m = Math.max(r, g, b, 1);
-      const value = dark ? 120 + ink * 135 : 110 - ink * 100;
-      r = clamp((r / m) * value, 0, 255) | 0;
-      g = clamp((g / m) * value, 0, 255) | 0;
-      b = clamp((b / m) * value, 0, 255) | 0;
+      const sat = 1.18;
+      let r = clamp(grey + (R - grey) * sat, 0, 255);
+      let g = clamp(grey + (G - grey) * sat, 0, 255);
+      let b = clamp(grey + (B - grey) * sat, 0, 255);
+
+      if (dark) {
+        // Preserve true photo color gradients with clean luminance lift
+        const lift = 0.22 + 0.78 * Math.pow(n, 0.82);
+        r = clamp(r * (0.45 + 0.65 * lift) + 28 * lift, 0, 255) | 0;
+        g = clamp(g * (0.45 + 0.65 * lift) + 28 * lift, 0, 255) | 0;
+        b = clamp(b * (0.45 + 0.65 * lift) + 28 * lift, 0, 255) | 0;
+      } else {
+        const m = Math.max(r, g, b, 1);
+        const value = 125 - n * 112;
+        r = clamp((r / m) * value, 0, 255) | 0;
+        g = clamp((g / m) * value, 0, 255) | 0;
+        b = clamp((b / m) * value, 0, 255) | 0;
+      }
       cell.color = `rgb(${r},${g},${b})`;
     }
   }
@@ -155,27 +167,6 @@
         const cover = n / (SUB * SUB);
         if (cover < 0.06 || cover > 0.55) continue;
 
-        let m = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
-        for (let y = (r - 1) * SUB; y < (r + 2) * SUB; y++) {
-          for (let x = (c - 1) * SUB; x < (c + 2) * SUB; x++) {
-            if (x < 0 || y < 0 || x >= w || y >= h || !dark[y * w + x]) continue;
-            const X = x * CHAR_ASPECT;
-            const Y = y;
-            m++; sx += X; sy += Y; sxx += X * X; syy += Y * Y; sxy += X * Y;
-          }
-        }
-        if (!m) continue;
-        const mx = sx / m, my = sy / m;
-        const cxx = sxx / m - mx * mx, cyy = syy / m - my * my, cxy = sxy / m - mx * my;
-        const angle = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
-        const spread = Math.sqrt((cxx - cyy) ** 2 + 4 * cxy * cxy) / (cxx + cyy + 1e-6);
-
-        let ch = "~";
-        if (spread > 0.35) {
-          const a = ((angle % Math.PI) + Math.PI) % Math.PI;
-          ch = a < Math.PI / 8 || a > (7 * Math.PI) / 8 ? "-" : a < (3 * Math.PI) / 8 ? "\\" : a < (5 * Math.PI) / 8 ? "|" : "/";
-        }
-
         const strand = Math.floor((c + Math.sin(r * 0.08) * 2.5) / 1.5);
         cells.push({
           c,
@@ -184,7 +175,7 @@
           G: G / n,
           B: B / n,
           lum: 0.3,
-          wisp: ch,
+          wisp: DOT,
           fade: clamp(cover * 2.2, 0.25, 0.85),
           hair: 1,
           strand,
@@ -232,9 +223,9 @@
     if (!image || W <= 0 || H <= 0) return null;
 
     const imgAspect = (image.width || 1) / (image.height || 1);
-    const portraitH = W >= H ? H * (imgAspect > 1 ? 1.0 : 1.1) : Math.min(H * 0.9, (W * 0.96) / imgAspect);
-    const rows = clamp(Math.round(portraitH / CHAR_SIZE), 40, 130);
-    const cols = Math.max(24, Math.round((rows * imgAspect) / CHAR_ASPECT));
+    const portraitH = W >= H ? H * (imgAspect > 1 ? 1.0 : 1.06) : Math.min(H * 0.9, (W * 0.96) / imgAspect);
+    const rows = clamp(Math.round(portraitH / CHAR_SIZE), 68, 170);
+    const cols = Math.max(36, Math.round((rows * imgAspect) / CHAR_ASPECT));
     const cellH = portraitH / rows;
     const cellW = cellH * CHAR_ASPECT;
     const offsetX = (W - cols * cellW) * 0.5;
@@ -291,7 +282,7 @@
         const R = px[i], G = px[i + 1], B = px[i + 2];
         const base = lumAt(c, r);
         const detail = base - localMean(c, r);
-        const lum = clamp(base + detail * 1.6, 0, 1);
+        const lum = clamp(base + detail * 0.55, 0, 1);
 
         const cell = {
           c,

@@ -119,10 +119,10 @@
         if (blink.progress > 0.04) {
           const lidLine = -1 + 2.2 * blink.progress;
           if (eye.v < lidLine - 0.32 && region.lid) {
-            ch = region.lid.ch;
+            ch = ".";
             color = region.lid.color;
           } else if (eye.v < lidLine + 0.32) {
-            ch = "-";
+            ch = ".";
             color = isDark ? "#2a2a2a" : "#111";
           }
         }

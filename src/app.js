@@ -9,8 +9,7 @@
 
   const { Engine, Eyes, Cursor } = global.PhotoInCode;
 
-  const BG_RAMP = " .,:;~-";
-  const SCRAMBLE = "!<>-_\\/[]{}=+*^?#%@$&01";
+  const DOT = ".";
   const FONT = "'Courier New', ui-monospace, Menlo, monospace";
 
   const reduceMotion = global.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -229,7 +228,7 @@
         const level = v * (0.35 + beam * 0.9);
         if (level < 0.26) continue;
         ctx.globalAlpha = fade * Engine.clamp((level - 0.26) * (dark ? 0.9 : 0.6), 0, 0.45);
-        ctx.fillText(BG_RAMP[Engine.clamp(Math.floor(level * BG_RAMP.length), 1, BG_RAMP.length - 1)], c * bg.w, r * bg.h);
+        ctx.fillText(DOT, c * bg.w, r * bg.h);
       }
     }
 
@@ -337,9 +336,10 @@
       return { x, y, age: revealTime - rp.t };
     });
 
-    ctx.font = `bold ${portrait.cellH * 1.1}px ${FONT}`;
-    ctx.textBaseline = "top";
-    let lastStyle = "";
+    ctx.font = `bold ${portrait.cellH * 1.48}px ${FONT}`;
+    ctx.textBaseline = "middle";
+    let lastColor = "";
+    let lastAlpha = -1;
     const glowing = [];
 
     const cells = portrait.cells;
@@ -348,21 +348,22 @@
       const p = (revealTime - cell.delay) / 0.7;
       if (p <= 0) continue;
 
-      let ch = cell.ch;
+      const ch = DOT;
       let color = cell.color;
-      let alpha = cell.fade;
+      let alpha = cell.ink !== undefined ? cell.ink : cell.fade;
       if (p < 1) {
-        alpha *= p;
-        ch = SCRAMBLE[((revealTime * 30 + cell.seed * 100) | 0) % SCRAMBLE.length];
+        const pulse = 0.65 + 0.35 * Math.sin(revealTime * 16 + cell.seed * 12);
+        alpha *= p * pulse;
       }
+      if (alpha < 0.03) continue;
 
-      let x = portrait.offsetX + cell.c * portrait.cellW;
-      let y = portrait.offsetY + cell.r * portrait.cellH;
+      let x = portrait.offsetX + (cell.c + 0.5) * portrait.cellW;
+      let y = portrait.offsetY + (cell.r + 0.5) * portrait.cellH;
       let glow = 0;
 
       const lower = Engine.smooth(0.45, 1, cell.body);
-      y -= breathe * 3.2 * lower;
-      x += (x - chestX) * 0.006 * breathe * lower + Math.sin(totalTime * 0.55) * 1.6 * lower * motion;
+      y -= breathe * 3.0 * lower;
+      x += (x - chestX) * 0.0055 * breathe * lower + Math.sin(totalTime * 0.55) * 1.4 * lower * motion;
 
       if (cell.hair) {
         const w = cell.hair * motion * cell.sAmp;
@@ -370,14 +371,13 @@
         const ph = cell.sPhase;
         const gust = Math.pow(0.5 + 0.5 * Math.sin(totalTime * sp + ph - cell.r * 0.09), 2);
         const flutter = Math.sin(totalTime * sp * 3.1 + cell.r * 0.35 + ph * 2) * 0.25;
-        x += (gust * 2.4 + flutter) * w * portrait.cellW;
-        y += (-0.2 * gust * 2.4) * w * portrait.cellH * 0.6;
+        x += (gust * 2.2 + flutter) * w * portrait.cellW;
+        y += (-0.2 * gust * 2.2) * w * portrait.cellH * 0.6;
       }
 
       if (cell.eye && p >= 1) {
         const sampled = eyeSystem.sampleEyeCell(cell, portrait, dark);
         if (sampled) {
-          ch = sampled.ch;
           color = sampled.color;
         }
       }
@@ -390,10 +390,10 @@
           const d = Math.sqrt(d2) || 1;
           const f = Math.pow(1 - d2 / (R * R), 2) * pres;
           const wave = Math.sin(d * 0.09 - totalTime * 6);
-          const push = wave * f * 4.5 * motion;
+          const push = wave * f * 4.2 * motion;
           x += (dx / d) * push;
           y += (dy / d) * push;
-          glow = Math.max(0, wave) * f * 0.6;
+          glow = Math.max(0, wave) * f * 0.55;
         }
       }
 
@@ -406,24 +406,27 @@
         const band = 1 - Math.abs(rd - radius) / 50;
         if (band > 0) {
           const k = band * band * (1 - rp.age / 2.5);
-          x += (rdx / (rd || 1)) * k * 10;
-          y += (rdy / (rd || 1)) * k * 10;
+          x += (rdx / (rd || 1)) * k * 9;
+          y += (rdy / (rd || 1)) * k * 9;
           glow = Math.max(glow, k);
         }
       }
 
       if (p >= 1 && Engine.hash(cell.c, cell.r, Math.floor(totalTime * 4)) > 0.996) {
-        glow = Math.max(glow, 0.6);
+        glow = Math.max(glow, 0.55);
       }
-      if (ch === " ") continue;
 
-      if (color + alpha !== lastStyle) {
+      const qAlpha = Math.round(alpha * 20) / 20;
+      if (color !== lastColor) {
         ctx.fillStyle = color;
-        ctx.globalAlpha = alpha;
-        lastStyle = color + alpha;
+        lastColor = color;
+      }
+      if (qAlpha !== lastAlpha) {
+        ctx.globalAlpha = qAlpha;
+        lastAlpha = qAlpha;
       }
       ctx.fillText(ch, x, y);
-      if (glow > 0.03) glowing.push(ch, x, y, glow * cell.fade);
+      if (glow > 0.04) glowing.push(ch, x, y, glow * cell.fade);
     }
 
     ctx.fillStyle = dark ? "#ffffff" : "#000000";
